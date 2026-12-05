@@ -73,7 +73,7 @@ func Run(opts Options) *Report {
 		optionalStep("lint", "golangci-lint", cwd, timeout, "run", "./..."),
 		testStep(cwd, timeout),
 		optionalStep("vuln", "govulncheck", cwd, timeout, "./..."),
-		cmdStep("tidy", cwd, timeout, "go", "mod", "tidy", "-diff"),
+		tidyStep(cwd, timeout),
 	)
 
 	rep.Status = Pass
@@ -175,6 +175,16 @@ func cmdStep(name, cwd string, timeout time.Duration, bin string, args ...string
 		s.Status = Fail
 	default:
 		s.Status = Pass
+	}
+	return s
+}
+
+// tidyStep needs `go mod tidy -diff` (Go 1.23+); older toolchains degrade instead of failing.
+func tidyStep(cwd string, timeout time.Duration) Step {
+	s := cmdStep("tidy", cwd, timeout, "go", "mod", "tidy", "-diff")
+	if s.Status == Fail && strings.Contains(s.Output, "flag provided but not defined: -diff") {
+		s.Status = Degraded
+		s.Output = "go mod tidy -diff needs Go 1.23+; this gate did not run"
 	}
 	return s
 }

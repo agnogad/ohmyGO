@@ -118,6 +118,7 @@ Idempotently adds [`.golangci.yml`](skills/ohmygo/assets/golangci.yml), [`justfi
 
 ```bash
 ohmygo audit --cwd /path/to/go-project --json
+ohmygo audit --exclude other/,generated/   # skip path prefixes (.gitignore dirs are skipped automatically)
 ohmygo audit --list-rules
 ```
 
@@ -176,6 +177,10 @@ docs/                  logo and assets
 ```
 
 ---
+
+## Roadmap & Contributing
+
+What is done, what is next, and what is open for the community lives in [ROADMAP.md](ROADMAP.md). **Pull requests are welcome**: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development
 

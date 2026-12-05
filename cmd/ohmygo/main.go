@@ -69,10 +69,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "audit":
 		strict := fs.Bool("strict", false, "warnings also block")
 		list := fs.Bool("list-rules", false, "print rules and exit")
+		exclude := fs.String("exclude", "", "comma-separated path prefixes to skip, e.g. other/,generated/")
 		if err = fs.Parse(rest); err != nil {
 			return 2
 		}
-		code, err = cmdAudit(stdout, *cwd, *asJSON, *strict, *list)
+		code, err = cmdAudit(stdout, audit.Options{CWD: *cwd, Strict: *strict, Exclude: splitList(*exclude)}, *asJSON, *list)
 	case "gate":
 		strict := fs.Bool("strict", false, "degraded gates also fail")
 		timeout := fs.Duration("timeout", 5*time.Minute, "per-step timeout")
@@ -138,14 +139,24 @@ func exit(blocking bool) int {
 	return out.ExitOK
 }
 
-func cmdAudit(w io.Writer, cwd string, asJSON, strict, list bool) (int, error) {
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func cmdAudit(w io.Writer, opts audit.Options, asJSON, list bool) (int, error) {
 	if list {
 		for _, r := range audit.Rules {
 			pf(w, "%-20s %-5s %s\n", r.ID, r.Severity, r.Summary)
 		}
 		return 0, nil
 	}
-	rep, err := audit.Run(audit.Options{CWD: cwd, Strict: strict})
+	rep, err := audit.Run(opts)
 	if err != nil {
 		return 2, err
 	}

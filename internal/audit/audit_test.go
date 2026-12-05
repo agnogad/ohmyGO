@@ -111,3 +111,19 @@ func TestWaiverAndStrict(t *testing.T) {
 		t.Fatalf("waiver not applied: %v %+v", err, rep)
 	}
 }
+
+func TestExcludeGitignoreAndNarrowDrop(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module x\n\ngo 1.22\n")
+	write(t, dir, ".gitignore", "scratch/\n")
+	write(t, dir, "scratch/a.go", "package a\n\nfunc init() {}\n")
+	write(t, dir, "old/b.go", "package b\n\nfunc init() {}\n")
+	write(t, dir, "c/c.go", "package c\n\nimport \"net/http\"\n\nfunc F(r *http.Request) {\n\tc, _ := r.Cookie(\"x\")\n\t_ = c\n}\n")
+	rep, err := Run(Options{CWD: dir, Exclude: []string{"old"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Findings) != 0 {
+		t.Fatalf("expected no findings, got %+v", rep.Findings)
+	}
+}

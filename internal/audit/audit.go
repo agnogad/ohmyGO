@@ -61,8 +61,9 @@ type Report struct {
 
 // Options control a run.
 type Options struct {
-	CWD    string
-	Strict bool // warnings also block
+	CWD     string
+	Strict  bool     // warnings also block
+	Exclude []string // slash-separated path prefixes (relative to CWD) to skip
 }
 
 // RuleDoc describes a rule for --list-rules.
@@ -77,7 +78,7 @@ var Rules = []RuleDoc{
 	{"PROD_PANIC", SevError, "panic() in non-main, non-test code (except Must* helpers)"},
 	{"MUTEX_COPY", SevError, "sync.Mutex/RWMutex/WaitGroup/Once/Cond passed or received by value"},
 	{"DEFER_IN_LOOP", SevError, "defer inside a for/range body (runs at function exit, leaks resources)"},
-	{"BLANK_ERROR_DROP", SevWarn, "call result discarded into _ (likely a dropped error)"},
+	{"BLANK_ERROR_DROP", SevWarn, "error discarded into _: `_ = f()`, or `x, _ := f()` for well-known fallible calls (Open, ReadFile, Atoi, Unmarshal, ...)"},
 	{"CTX_BACKGROUND", SevWarn, "context.Background()/TODO() inside a function that already has a ctx"},
 	{"CTX_NOT_FIRST", SevWarn, "context.Context parameter that is not the first parameter"},
 	{"ERRORF_NO_WRAP", SevWarn, "fmt.Errorf formats an error without %w"},
@@ -92,6 +93,16 @@ var Rules = []RuleDoc{
 }
 
 const anyThreshold = 8
+
+// errorReturning lists well-known callees whose last result is an error.
+var errorReturning = map[string]bool{
+	"Open": true, "OpenFile": true, "Create": true, "ReadFile": true, "WriteFile": true,
+	"ReadAll": true, "ReadDir": true, "Stat": true, "Atoi": true, "ParseInt": true,
+	"ParseUint": true, "ParseFloat": true, "ParseBool": true, "Marshal": true,
+	"MarshalIndent": true, "Unmarshal": true, "Decode": true, "Encode": true, "Copy": true,
+	"Mkdir": true, "MkdirAll": true, "Remove": true, "Rename": true, "Getwd": true,
+	"Abs": true, "Rel": true,
+}
 
 var skipDirs = map[string]bool{
 	".git": true, "vendor": true, "node_modules": true, "testdata": true, ".ohmygo": true,
@@ -110,12 +121,18 @@ func Run(opts Options) (*Report, error) {
 	rep := &Report{CWD: root, Findings: []Finding{}}
 	var all []Finding
 
+	ignored := gitignoredDirs(root)
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] && path != root {
+			if path == root {
+				return nil
+			}
+			relDir, _ := filepath.Rel(root, path) //nolint:errcheck // path is under root
+			relDir = filepath.ToSlash(relDir)
+			if skipDirs[d.Name()] || ignored[d.Name()] || excluded(opts.Exclude, relDir) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -162,6 +179,39 @@ func Run(opts Options) (*Report, error) {
 	rep.Score = max(0, 100-rep.Errors*8-rep.Warnings*2)
 	rep.Blocking = rep.Errors > 0 || (opts.Strict && rep.Warnings > 0)
 	return rep, nil
+}
+
+// excluded reports whether rel (a slash path) is at or below any exclude prefix.
+func excluded(prefixes []string, rel string) bool {
+	for _, p := range prefixes {
+		p = strings.Trim(filepath.ToSlash(p), "/")
+		if p != "" && (rel == p || strings.HasPrefix(rel, p+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
+// gitignoredDirs returns plain directory names ("build/", "tmp") from the root
+// .gitignore; patterns with wildcards or slashes in the middle are ignored.
+func gitignoredDirs(root string) map[string]bool {
+	m := map[string]bool{}
+	data, err := os.ReadFile(filepath.Join(root, ".gitignore"))
+	if err != nil {
+		return m
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		l := strings.TrimSpace(line)
+		if l == "" || strings.HasPrefix(l, "#") || strings.HasPrefix(l, "!") {
+			continue
+		}
+		l = strings.Trim(l, "/")
+		if l == "" || strings.ContainsAny(l, "*?[/.") {
+			continue
+		}
+		m[l] = true
+	}
+	return m
 }
 
 func loadConfig(root string) ProjectConfig {
@@ -539,8 +589,10 @@ func (v *visitor) checkAssign(a *ast.AssignStmt) {
 		return
 	}
 	pkg, name := callName(call)
-	// Conversions and builtins are never dropped errors.
-	if pkg == "" && (name == "len" || name == "cap" || name == "append" || name == "string" || name == "make" || name == "new") {
+	// `_ = f()` is always a deliberate discard worth documenting. In `x, _ := f()`
+	// only calls known to return an error last are flagged, to avoid false positives
+	// (the audit has no type information).
+	if len(a.Lhs) > 1 && !errorReturning[name] {
 		return
 	}
 	if ln := v.line(a); v.commentLines[ln] || v.commentLines[ln-1] {
@@ -550,6 +602,9 @@ func (v *visitor) checkAssign(a *ast.AssignStmt) {
 }
 
 func qualified(pkg, name string) string {
+	if pkg == "" && name == "" {
+		return "call"
+	}
 	if pkg == "" {
 		return name + "()"
 	}

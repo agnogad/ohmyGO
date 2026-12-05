@@ -184,6 +184,10 @@ go test ./...
 go run ./cmd/ohmygo gate
 ```
 
+## Credits
+
+ohmyGO is the Go counterpart of [**ohmyrust**](https://github.com/agnogad/ohmyrust) by [agnogad](https://github.com/agnogad). The idea (an agent skill plus a zero-dependency CLI around an audit → scaffold → build → gate loop), the repository structure and the README/docs layout come from that project. Thanks for the original work!
+
 ## License
 
 [MIT](LICENSE)

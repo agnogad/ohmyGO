@@ -1,0 +1,189 @@
+<p align="center">
+  <img src="docs/logo-256.png" alt="ohmyGO gopher" width="128" height="128">
+</p>
+
+<h1 align="center">ohmyGO</h1>
+
+<p align="center">
+  <strong>The Go AI-agent skill &amp; deterministic CLI toolkit for starting, linting, testing, caching, and porting Go projects.</strong><br>
+  Stop coding agents from ignoring errors, panicking in libraries, leaking goroutines, bloating <code>GOCACHE</code>, or claiming "tests pass" without running the gates.<br>
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#tool-matrix"><strong>Tool Matrix</strong></a> ·
+  <a href="#standalone-cli-tools-zero-ai-required"><strong>CLI Tools</strong></a> ·
+  <a href="#hard-invariants"><strong>Invariants</strong></a> ·
+  <a href="#repository-layout"><strong>Layout</strong></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/deps-0-00ADD8" alt="Zero third-party dependencies">
+  <img src="https://img.shields.io/badge/layers-5-5DC9E2" alt="5 tooling layers">
+  <img src="https://img.shields.io/badge/cli%20commands-7-00ADD8" alt="7 CLI commands">
+  <img src="https://img.shields.io/badge/references-7-5DC9E2" alt="7 reference guides">
+  <img src="https://img.shields.io/badge/agents-6%20supported-00ADD8" alt="6 coding agents">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5DC9E2" alt="MIT license"></a>
+</p>
+
+---
+
+## Why `ohmyGO`?
+
+AI coding agents can write Go that compiles, and still ship dropped errors, `context.Background()` inside request paths, goroutines that can never stop, and unbounded caches. `ohmyGO` gives agents a deterministic **audit → scaffold → build → gate** loop, shipped as **one static Go binary with no third-party dependencies**:
+
+| Failure Mode (Without `ohmyGO`) | Guardrail (With `ohmyGO`) |
+|---|---|
+| `_ = f()` / `v, _ := f()` silently drops errors | `audit` flags `BLANK_ERROR_DROP`; `.golangci.yml` enables `errcheck`, `errorlint`, `nilerr` |
+| `panic` in library code, `init()` side effects, `fmt.Print*` in libs | `audit` flags `PROD_PANIC`, `INIT_SIDE_EFFECT`, `PRINT_IN_LIB` (Go AST, not regex) |
+| `context.Background()` inside a function that already has a `ctx` | `audit` flags `CTX_BACKGROUND` / `CTX_NOT_FIRST`; `contextcheck` + `noctx` in lint config |
+| `defer` in loops, copied `sync.Mutex`, `time.After` in loops, immortal goroutines | `DEFER_IN_LOOP`, `MUTEX_COPY`, `TIME_AFTER_IN_LOOP`, `GOROUTINE_NO_STOP` |
+| `fmt.Errorf("...: %v", err)` breaks `errors.Is/As` | `ERRORF_NO_WRAP` |
+| `GOCACHE` / `GOMODCACHE` swell to tens of GB on autonomous agent machines | `clean` measures and compacts; `doctor` reports sizes and `GOFLAGS` conflicts |
+| Agent claims "tests pass" while skipping lint, race detector, or `govulncheck` | `gate` runs every gate and marks missing tools as `degraded`, never `pass` |
+| Rewriting a whole app in Go on a hunch | Routes to profile-first, piece-by-piece porting with parity tests |
+
+---
+
+## Tool Matrix
+
+`ohmyGO` organizes the Go agent ecosystem into **5 non-conflicting layers**:
+
+| Layer | Tools | Role | Reference |
+|---|---|---|---|
+| **1. Build Cache & Disk Hygiene** | `go clean` · `GOCACHE` / `GOMODCACHE` · `-trimpath` · `actions/setup-go` cache | Bounded caches, reproducible builds, CI caching | [`build-and-cache.md`](skills/ohmygo/references/build-and-cache.md) |
+| **2. Fast Inner Loop & Testing** | `air` · `gow` · `gotestsum` · `go test -race -shuffle=on` · `gremlins` · `go work` | Hot reload, readable test output, race and order-dependence detection, mutation feedback | [`fast-iteration.md`](skills/ohmygo/references/fast-iteration.md) |
+| **3. Idiomatic Go, Pitfalls & Lints** | `golangci-lint` v2 · `govulncheck` · `staticcheck` · `gofmt` / `goimports` · `go vet` | Strict lint config, vulnerability gate, agent pitfall catalogue | [`idiomatic-and-lints.md`](skills/ohmygo/references/idiomatic-and-lints.md) · [`agent-pitfalls.md`](skills/ohmygo/references/agent-pitfalls.md) |
+| **4. Porting to Go** | `pprof` · golden files · parity tests | Profile first, port hot paths or services piece by piece with recorded parity checks | [`porting-to-go.md`](skills/ohmygo/references/porting-to-go.md) |
+| **5. Module Stack & Blueprints** | `net/http` · `log/slog` · `cobra` · `chi` · `pgx` / `sqlc` · `errgroup` · `bubbletea` | Battle-tested defaults and 4 starter blueprints | [`module-stack.md`](skills/ohmygo/references/module-stack.md) · [`project-templates.md`](skills/ohmygo/references/project-templates.md) |
+
+---
+
+## Install
+
+Requires Go 1.22+.
+
+```bash
+go install github.com/boracomet/ohmyGO/cmd/ohmygo@latest
+ohmygo install
+```
+
+`ohmygo install` detects installed coding agents and copies the embedded skill into each one:
+
+| Agent | Global Install Path |
+|---|---|
+| **Claude Code** | `~/.claude/skills/ohmygo` |
+| **Codex CLI** | `~/.codex/skills/ohmygo` |
+| **Google Antigravity / Gemini CLI** | `~/.gemini/skills/ohmygo` |
+| **Cursor** | `~/.cursor/skills/ohmygo` |
+| **OpenCode** | `~/.config/opencode/skills/ohmygo` |
+| **Shared `.agents`** | `~/.agents/skills/ohmygo` |
+
+```bash
+ohmygo install --target claude       # install for a specific agent
+ohmygo install --project /path/repo  # install into <repo>/.agents/skills/ohmygo
+ohmygo install --all                 # install to all agent directories
+```
+
+---
+
+## Standalone CLI Tools (Zero AI Required)
+
+Every command supports `--json` and `--cwd DIR`, and returns exit `0` (clean) or `2` (blocking issue / failure).
+
+### 1. `new` — Bootstrap a Lint-Clean Go Project
+
+```bash
+ohmygo new cli my-app --json
+ohmygo new service my-api --module github.com/me/my-api
+```
+
+Scaffolds `cli`, `lib`, `service` (stdlib `net/http`, `slog`, graceful shutdown), or `workspace` (`go.work` with `app` + `lib`), each with tests, `.golangci.yml`, `justfile`, `.gitignore`, a GitHub Actions workflow, and `.ohmygo/project.json`. Every blueprint passes its own `ohmygo gate`.
+
+### 2. `doctor` — Audit Toolchain & Conflicts
+
+```bash
+ohmygo doctor --json --cwd /path/to/go-project
+```
+
+Checks `go`, `gofmt`, `golangci-lint`, `govulncheck`, `goimports`, `gotestsum`, `air`, `gow`, `gremlins`, `staticcheck`, `just`, plus `GOFLAGS` conflicts (`-mod=vendor` without `vendor/`, `-race` with `CGO_ENABLED=0`), a too-old local toolchain versus `go.mod`, cache sizes, and missing project config.
+
+### 3. `init` — Add Lints, `justfile`, CI & Project Memory
+
+```bash
+ohmygo init --cwd /path/to/go-project              # dry run (default)
+ohmygo init --cwd /path/to/go-project --apply --ci github
+```
+
+Idempotently adds [`.golangci.yml`](skills/ohmygo/assets/golangci.yml), [`justfile`](skills/ohmygo/assets/justfile), [`.gitignore`](skills/ohmygo/assets/gitignore), optional [`ci.yml`](skills/ohmygo/assets/ci.yml), and `.ohmygo/project.json`. Existing files are skipped unless `--force`.
+
+### 4. `audit` — Zero-Compile, AST-Based Rule Scan
+
+```bash
+ohmygo audit --cwd /path/to/go-project --json
+ohmygo audit --list-rules
+```
+
+Parses every `.go` file with `go/ast` in milliseconds and applies 15 rules (`PROD_PANIC`, `MUTEX_COPY`, `DEFER_IN_LOOP`, `BLANK_ERROR_DROP`, `CTX_BACKGROUND`, `CTX_NOT_FIRST`, `ERRORF_NO_WRAP`, `INIT_SIDE_EFFECT`, `ANY_DENSITY`, `TIME_AFTER_IN_LOOP`, `GOROUTINE_NO_STOP`, `PRINT_IN_LIB`, `NOLINT_NO_REASON`, `LOOPVAR_CAPTURE`, `REPLACE_DIRECTIVE`) and returns a `0–100` score. `_test.go`, generated files, `vendor/` and `testdata/` are exempt; a discard with an explanatory comment is accepted; waivers live in `.ohmygo/project.json`. `--strict` makes warnings blocking.
+
+### 5. `clean` — Measure & Compact Go Caches
+
+```bash
+ohmygo clean --apply --min-mb 2048 --json
+```
+
+Measures `GOCACHE` and `GOMODCACHE`, and with `--apply` runs `go clean -cache -testcache` (add `--modcache` to also drop the module cache).
+
+### 6. `gate` — Run the Verification Gate
+
+```bash
+ohmygo gate --cwd /path/to/go-project --json
+```
+
+Runs `audit`, `gofmt -l`, `go vet`, `golangci-lint run`, `go test -race -shuffle=on` (race only when cgo is available), `govulncheck`, and `go mod tidy -diff` with per-step `--timeout` protection, reporting `pass`, `fail`, or `degraded` per gate. `--strict` also fails on `degraded`.
+
+### 7. `install` — Install the Agent Skill
+
+```bash
+ohmygo install --all
+```
+
+Copies the embedded `skills/ohmygo/` into every supported agent's skills directory.
+
+---
+
+## Hard Invariants
+
+1. **No ignored errors:** every fallible call is handled, wrapped with `%w`, or discarded with a documented reason.
+2. **No production panics:** `panic` only in `main`, `Must*` helpers, and tests.
+3. **Context discipline:** `ctx` is the first parameter and is propagated; never `context.Background()` where a `ctx` already exists.
+4. **Every goroutine has a stop path** (`ctx.Done()`, closed channel, or return).
+5. **Explicit suppressions:** every `//nolint` carries a reason.
+6. **Honest verification:** missing tools are reported as `degraded`, never silently treated as passing.
+
+---
+
+## Repository Layout
+
+```text
+cmd/ohmygo/            CLI entry point and command dispatcher
+internal/audit/        go/ast rule engine, score, waivers
+internal/gate/         verification gate runner
+internal/doctor/       toolchain, cache and conflict checks
+internal/initcmd/      idempotent project retrofit
+internal/scaffold/     cli, lib, service, workspace blueprints
+internal/clean/        cache measurement and compaction
+internal/install/      agent skill installer
+skills/ohmygo/         SKILL.md, references/, assets/ (embedded into the binary)
+docs/                  logo and assets
+```
+
+---
+
+## Development
+
+```bash
+go test ./...
+go run ./cmd/ohmygo gate
+```
+
+## License
+
+[MIT](LICENSE)

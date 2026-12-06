@@ -89,13 +89,13 @@
 
 ## 5. Desktop GUI (`github.com/egoist/mygo`)
 
-For GUI projects, use `github.com/egoist/mygo` (pure Go, no cgo; supports GPU-rendered native UI via `github.com/egoist/mygo/ui` and native webview frontends with typed Go IPC).
+For new GUI projects, prefer `github.com/egoist/mygo` (pure Go, no cgo; supports GPU-rendered native UI via `github.com/egoist/mygo/ui` and native webview frontends with typed Go IPC).
 
-Scaffold with MyGo CLI, then attach ohmygo lint/CI config:
+Scaffold with the MyGo CLI, then attach ohmygo lint/CI config. MyGo is pre-1.0, so pin the version you tested (v0.11.1 at the time of writing):
 
 ```bash
 # Pure-Go native UI
-go run github.com/egoist/mygo/cmd/mygo@latest init -template native <name>
+go run github.com/egoist/mygo/cmd/mygo@v0.11.1 init -template native <name>
 # Or web frontend (Vite/TS + native webview)
 bunx mygo-cli init <name>
 

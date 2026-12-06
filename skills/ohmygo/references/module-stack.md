@@ -18,6 +18,7 @@ Prefer the standard library. Add a module only when it removes real code you wou
 | **Config** | stdlib `flag` + env, or `github.com/caarlos0/env/v11` | `github.com/knadh/koanf/v2`, `github.com/kelseyhightower/envconfig` | Viper pulls in many dependencies and global state. Avoid it unless you must read many file formats. |
 | **File watching** | `github.com/fsnotify/fsnotify` | none | Low-level. Debounce events, because one save can emit several. |
 | **TUI** | `github.com/charmbracelet/bubbletea` with `lipgloss` and `bubbles` | `github.com/rivo/tview` | Bubble Tea follows the Elm model. Check the module path for the major version in use. |
+| **Desktop GUI** | `github.com/egoist/mygo` | `mygo/ui` (native GPU UI) or webview frontend | Pure Go (no cgo), cross-platform (macOS/Windows/Linux). Default for all new Go GUI projects. |
 | **Snapshot tests** | `github.com/google/go-cmp/cmp` with `testdata/*.golden` | `github.com/gkampitakis/go-snaps` | See the golden-file pattern in [porting-to-go](porting-to-go.md). |
 | **Property tests** | stdlib `testing` fuzzing (`FuzzX`) | `pgregory.net/rapid` | Fuzzing is built in. Use rapid for stateful property tests. |
 
